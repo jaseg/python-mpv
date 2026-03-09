@@ -19,7 +19,7 @@
 
 __version__ = '1.0.8'
 
-from ctypes import *
+from ctypes import *  # type: ignore
 import ctypes.util
 import threading
 import queue
@@ -144,21 +144,21 @@ class ErrorCode(object):
 
     @staticmethod
     def human_readable(ec):
-        return _mpv_error_string(ec).decode('utf-8')
+        return _mpv_error_string(ec).decode('utf-8')  # type: ignore
 
     @staticmethod
     def default_error_handler(ec, *args):
         return ValueError(ErrorCode.human_readable(ec), ec, *args)
 
     @classmethod
-    def exception_for_ec(kls, ec, *args):
+    def exception_for_ec(kls, ec, *args):  # type: ignore
         ec = 0 if ec > 0 else ec
         ex = kls.EXCEPTION_DICT.get(ec, kls.default_error_handler)
         if ex:
             return ex(ec, *args)
 
     @classmethod
-    def raise_for_ec(kls, ec, func, *args):
+    def raise_for_ec(kls, ec, func, *args):  # type: ignore
         ex = kls.exception_for_ec(ec, *args)
         if ex:
             raise ex
@@ -249,7 +249,7 @@ class MpvRenderParam(Structure):
             self.data = c_void_p()
         elif cons is str:
             self.value = value
-            self.data = cast(c_char_p(value.encode('utf-8')), c_void_p)
+            self.data = cast(c_char_p(value.encode('utf-8')), c_void_p)  # type: ignore
         elif cons is bytes:
             self.value = MpvByteArray(value)
             self.data = cast(pointer(self.value), c_void_p)
@@ -258,9 +258,9 @@ class MpvRenderParam(Structure):
             self.data = cast(pointer(self.value), c_void_p)
         elif cons is c_void_p:
             self.value = value
-            self.data = cast(self.value, c_void_p)
+            self.data = cast(self.value, c_void_p)  # type: ignore
         else:
-            self.value = cons(**value)
+            self.value = cons(**value)  # type: ignore
             self.data = cast(pointer(self.value), c_void_p)
 
 def kwargs_to_render_param_array(kwargs):
@@ -313,10 +313,10 @@ class MpvEventID(c_int):
             FILE_LOADED, CLIENT_MESSAGE, VIDEO_RECONFIG, AUDIO_RECONFIG, SEEK, PLAYBACK_RESTART, PROPERTY_CHANGE)
 
     def __repr__(self):
-        return f'<MpvEventID {self.value} {_mpv_event_name(self.value).decode("utf-8")}>'
+        return f'<MpvEventID {self.value} {_mpv_event_name(self.value).decode("utf-8")}>'  # type: ignore
 
     @classmethod
-    def from_str(kls, s):
+    def from_str(kls, s):  # type: ignore
         return getattr(kls, s.upper().replace('-', '_'))
 
 
@@ -419,7 +419,7 @@ class MpvEvent(Structure):
 
     def as_dict(self, decoder=identity_decoder):
         out = cast(create_string_buffer(sizeof(MpvNode)), POINTER(MpvNode))
-        _mpv_event_to_node(out, pointer(self))
+        _mpv_event_to_node(out, pointer(self))  # type: ignore
         rv = out.contents.node_value(decoder=decoder)
         _mpv_free_node_contents(out)
         return rv
@@ -534,11 +534,11 @@ def _handle_func(name, args, restype, errcheck, ctx=MpvHandle, deprecated=False)
     if deprecated:
         @wraps(func)
         def wrapper(*args, **kwargs):
-            if not wrapper.warned: # Only warn on first invocation to prevent spamming
+            if not wrapper.warned: # Only warn on first invocation to prevent spamming  # type: ignore
                 warn("Backend C api has been deprecated: " + name, DeprecationWarning, stacklevel=2)
-                wrapper.warned = True
+                wrapper.warned = True  # type: ignore
             return func(*args, **kwargs)
-        wrapper.warned = False
+        wrapper.warned = False  # type: ignore
 
         globals()['_'+name] = wrapper
     else:
@@ -606,9 +606,9 @@ _handle_func('mpv_get_property_async',      [c_ulonglong, c_char_p, MpvFormat], 
 _handle_func('mpv_observe_property',        [c_ulonglong, c_char_p, MpvFormat],         c_int, ec_errcheck)
 _handle_func('mpv_unobserve_property',      [c_ulonglong],                              c_int, ec_errcheck)
 
-_handle_func('mpv_event_name',              [c_int],                                    c_char_p, errcheck=None, ctx=None)
-_handle_func('mpv_event_to_node',           [POINTER(MpvNode), POINTER(MpvEvent)],      c_int, ec_errcheck, ctx=None)
-_handle_func('mpv_error_string',            [c_int],                                    c_char_p, errcheck=None, ctx=None)
+_handle_func('mpv_event_name',              [c_int],                                    c_char_p, errcheck=None, ctx=None)  # type: ignore
+_handle_func('mpv_event_to_node',           [POINTER(MpvNode), POINTER(MpvEvent)],      c_int, ec_errcheck, ctx=None)  # type: ignore
+_handle_func('mpv_error_string',            [c_int],                                    c_char_p, errcheck=None, ctx=None)  # type: ignore
 
 _handle_func('mpv_request_event',           [MpvEventID, c_int],                        c_int, ec_errcheck)
 _handle_func('mpv_request_log_messages',    [c_char_p],                                 c_int, ec_errcheck)
@@ -618,14 +618,14 @@ _handle_func('mpv_set_wakeup_callback',     [WakeupCallback, c_void_p],         
 
 _handle_func('mpv_stream_cb_add_ro',        [c_char_p, c_void_p, StreamOpenFn],         c_int, ec_errcheck)
 
-_handle_func('mpv_render_context_create',               [MpvRenderCtxHandle, MpvHandle, POINTER(MpvRenderParam)],   c_int, ec_errcheck,     ctx=None)
-_handle_func('mpv_render_context_set_parameter',        [MpvRenderParam],                                           c_int, ec_errcheck,     ctx=MpvRenderCtxHandle)
-_handle_func('mpv_render_context_get_info',             [MpvRenderParam],                                           c_int, ec_errcheck,     ctx=MpvRenderCtxHandle)
-_handle_func('mpv_render_context_set_update_callback',  [RenderUpdateFn, c_void_p],                                 None, errcheck=None,    ctx=MpvRenderCtxHandle)
-_handle_func('mpv_render_context_update',               [],                                                         c_int64, errcheck=None, ctx=MpvRenderCtxHandle)
-_handle_func('mpv_render_context_render',               [POINTER(MpvRenderParam)],                                  c_int, ec_errcheck,     ctx=MpvRenderCtxHandle)
-_handle_func('mpv_render_context_report_swap',          [],                                                         None, errcheck=None,    ctx=MpvRenderCtxHandle)
-_handle_func('mpv_render_context_free',                 [],                                                         None, errcheck=None,    ctx=MpvRenderCtxHandle)
+_handle_func('mpv_render_context_create',               [MpvRenderCtxHandle, MpvHandle, POINTER(MpvRenderParam)],   c_int, ec_errcheck,     ctx=None)  # type: ignore
+_handle_func('mpv_render_context_set_parameter',        [MpvRenderParam],                                           c_int, ec_errcheck,     ctx=MpvRenderCtxHandle)  # type: ignore
+_handle_func('mpv_render_context_get_info',             [MpvRenderParam],                                           c_int, ec_errcheck,     ctx=MpvRenderCtxHandle)  # type: ignore
+_handle_func('mpv_render_context_set_update_callback',  [RenderUpdateFn, c_void_p],                                 None, errcheck=None,    ctx=MpvRenderCtxHandle)  # type: ignore
+_handle_func('mpv_render_context_update',               [],                                                         c_int64, errcheck=None, ctx=MpvRenderCtxHandle)  # type: ignore
+_handle_func('mpv_render_context_render',               [POINTER(MpvRenderParam)],                                  c_int, ec_errcheck,     ctx=MpvRenderCtxHandle)  # type: ignore
+_handle_func('mpv_render_context_report_swap',          [],                                                         None, errcheck=None,    ctx=MpvRenderCtxHandle)  # type: ignore
+_handle_func('mpv_render_context_free',                 [],                                                         None, errcheck=None,    ctx=MpvRenderCtxHandle)  # type: ignore
 
 
 def _mpv_coax_proptype(value, proptype=str):
@@ -688,7 +688,7 @@ def _make_node_str_map(d):
 
 def _event_generator(handle):
     while True:
-        event = _mpv_wait_event(handle, -1).contents
+        event = _mpv_wait_event(handle, -1).contents  # type: ignore
         if event.event_id.value == MpvEventID.NONE:
             raise StopIteration()
         yield event
@@ -711,17 +711,17 @@ class _Proxy:
 
 class _PropertyProxy(_Proxy):
     def __dir__(self):
-        return super().__dir__() + [ name.replace('-', '_') for name in self.mpv.property_list ]
+        return super().__dir__() + [ name.replace('-', '_') for name in self.mpv.property_list ]  # type: ignore
 
 class _FileLocalProxy(_Proxy):
     def __getitem__(self, name):
-        return self.mpv.__getitem__(name, file_local=True)
+        return self.mpv.__getitem__(name, file_local=True)  # type: ignore
 
     def __setitem__(self, name, value):
-        return self.mpv.__setitem__(name, value, file_local=True)
+        return self.mpv.__setitem__(name, value, file_local=True)  # type: ignore
 
     def __iter__(self):
-        return iter(self.mpv)
+        return iter(self.mpv)  # type: ignore
 
 class _OSDPropertyProxy(_PropertyProxy):
     def __getattr__(self, name):
@@ -798,7 +798,7 @@ class ImageOverlay:
         x, y = self.pos
 
         # Pre-multiply alpha channel
-        bg = Image.new('RGBA', (w, h),  (0, 0, 0, 0))
+        bg = Image.new('RGBA', (w, h),  (0, 0, 0, 0))  # type: ignore
         out = Image.alpha_composite(bg, img)
 
         # Copy image to ctypes buffer
@@ -839,7 +839,7 @@ class FileOverlay:
             self.stride = stride
 
         x, y = self.pos
-        w, h = self.size
+        w, h = self.size  # type: ignore
         stride = self.stride or 4*w
 
         self.m.overlay_add(self, self.overlay_id, x, y, self.filename, 0, 'bgra', w, h, stride)
@@ -874,15 +874,15 @@ class MPV(object):
         self._event_thread = None
         self._core_shutdown = False
 
-        _mpv_set_option_string(self.handle, b'audio-display', b'no')
+        _mpv_set_option_string(self.handle, b'audio-display', b'no')  # type: ignore
         istr = lambda o: ('yes' if o else 'no') if type(o) is bool else str(o)
         try:
             for flag in extra_mpv_flags:
-                _mpv_set_option_string(self.handle, flag.encode('utf-8'), b'')
+                _mpv_set_option_string(self.handle, flag.encode('utf-8'), b'')  # type: ignore
             for k,v in extra_mpv_opts.items():
-                _mpv_set_option_string(self.handle, k.replace('_', '-').encode('utf-8'), istr(v).encode('utf-8'))
+                _mpv_set_option_string(self.handle, k.replace('_', '-').encode('utf-8'), istr(v).encode('utf-8'))  # type: ignore
         finally:
-            _mpv_initialize(self.handle)
+            _mpv_initialize(self.handle)  # type: ignore
 
         self.osd = _OSDPropertyProxy(self)
         self.file_local = _FileLocalProxy(self)
@@ -897,7 +897,7 @@ class MPV(object):
         self._quit_handlers = set()
         self._message_handlers = {}
         self._key_binding_handlers = {}
-        self._event_handle = _mpv_create_client(self.handle, b'py_event_handler')
+        self._event_handle = _mpv_create_client(self.handle, b'py_event_handler')  # type: ignore
         self._log_handler = log_handler
         self._stream_protocol_cbs = {}
         self._stream_protocol_frontends = collections.defaultdict(lambda: {})
@@ -915,7 +915,7 @@ class MPV(object):
             self._event_thread.start()
         else:
             self._event_thread = None
-        if (m := re.search(r'(\d+)\.(\d+)\.(\d+)', self.mpv_version)):
+        if (m := re.search(r'(\d+)\.(\d+)\.(\d+)', self.mpv_version)):  # type: ignore
             self.mpv_version_tuple = tuple(map(int, m.groups()))
 
     @contextmanager
@@ -979,7 +979,7 @@ class MPV(object):
                             cb(EventOverflowError('libmpv event queue has flown over because events have not been processed fast enough'), None)
 
                 if eid == MpvEventID.SHUTDOWN:
-                    _mpv_destroy(self._event_handle)
+                    _mpv_destroy(self._event_handle)  # type: ignore
                     for cb in list(self._command_reply_callbacks.values()):
                         with self._enqueue_exceptions():
                             cb(ShutdownError('libmpv core has been shutdown'), None)
@@ -1043,7 +1043,7 @@ class MPV(object):
                     future.set_exception(EventOverflowError('libmpv event queue has flown over because events have not been processed fast enough'))
             except InvalidStateError:
                 pass
-        return shutdown_handler.unregister_mpv_events
+        return shutdown_handler.unregister_mpv_events  # type: ignore
 
     def _wait_for_future(self, result, timeout):
         """Wait for a future to complete. On macOS main thread, this actively pumps the CoreFoundation event loop."""
@@ -1137,7 +1137,7 @@ class MPV(object):
             pass
 
         finally:
-            err_unregister()
+            err_unregister()  # type: ignore
             self.unobserve_property(name, observer)
             self._exception_futures.discard(result)
 
@@ -1178,7 +1178,7 @@ class MPV(object):
                     result.set_exception(e)
                 except InvalidStateError:
                     pass
-            except InvalidStateError:
+            except InvalidStateError:  # type: ignore
                 pass
 
         err_unregister = self._set_error_handler(result)
@@ -1194,7 +1194,7 @@ class MPV(object):
 
         finally:
             err_unregister()
-            target_handler.unregister_mpv_events()
+            target_handler.unregister_mpv_events()  # type: ignore
             self._exception_futures.discard(result)
 
     def __del__(self):
@@ -1215,7 +1215,7 @@ class MPV(object):
                     'This call has been transformed into a call to quit().')
             self.quit()
         else:
-            _mpv_terminate_destroy(handle)
+            _mpv_terminate_destroy(handle)  # type: ignore
             if self._event_thread:
                 self._event_thread.join()
 
@@ -1227,14 +1227,14 @@ class MPV(object):
         Valid log levels are "no", "fatal", "error", "warn", "info", "v" "debug" and "trace". For details see your mpv's
         client.h header file.
         """
-        _mpv_request_log_messages(self._event_handle, level.encode('utf-8'))
+        _mpv_request_log_messages(self._event_handle, level.encode('utf-8'))  # type: ignore
 
     def string_command(self, name, *args):
         """Execute a raw command."""
         args = _create_null_term_cmd_arg_array(name, args)
-        _mpv_command(self.handle, args)
+        _mpv_command(self.handle, args)  # type: ignore
 
-    def command_async(self, name, *args, callback=None, decoder=lazy_decoder, **kwargs):
+    def command_async(self, name, *args, callback=None, decoder=lazy_decoder, **kwargs):  # type: ignore
         """Same as mpv_command, but run the command asynchronously. If you provide a callback, that callback will be
         called after completion or on error. This method returns a future that evaluates to the result of the callback
         (if given), and the result of the libmpv call otherwise.
@@ -1268,9 +1268,9 @@ class MPV(object):
                     pass
 
         def abort():
-            _mpv_abort_async_command(self._event_handle, id(future))
+            _mpv_abort_async_command(self._event_handle, id(future))  # type: ignore
             del self._command_reply_callbacks[id(future)]
-        future.cancel = abort
+        future.cancel = abort  # type: ignore
 
         self._command_reply_callbacks[id(future)] = wrapper
 
@@ -1283,7 +1283,7 @@ class MPV(object):
             _1, _2, _3, pointer = _make_node_str_list([name, *args])
 
         ppointer = cast(pointer, POINTER(MpvNode))
-        _mpv_command_node_async(self._event_handle, id(future), ppointer)
+        _mpv_command_node_async(self._event_handle, id(future), ppointer)  # type: ignore
         return future
 
 
@@ -1301,7 +1301,7 @@ class MPV(object):
 
         out = cast(create_string_buffer(sizeof(MpvNode)), POINTER(MpvNode))
         ppointer = cast(pointer, POINTER(MpvNode))
-        _mpv_command_node(self.handle, ppointer, out)
+        _mpv_command_node(self.handle, ppointer, out)  # type: ignore
         rv = out.contents.node_value(decoder=decoder)
         _mpv_free_node_contents(out)
         return rv
@@ -1350,10 +1350,10 @@ class MPV(object):
         """Mapped mpv screenshot_raw command, see man mpv(1). Returns a pillow Image object."""
         from PIL import Image
         res = self.command('screenshot-raw', includes)
-        if res['format'] != 'bgr0':
+        if res['format'] != 'bgr0':  # type: ignore
             raise ValueError('Screenshot in unknown format "{}". Currently, only bgr0 is supported.'
-                    .format(res['format']))
-        img = Image.frombytes('RGBA', (res['stride']//4, res['h']), res['data'])
+                    .format(res['format']))  # type: ignore
+        img = Image.frombytes('RGBA', (res['stride']//4, res['h']), res['data'])  # type: ignore
         b,g,r,a = img.split()
         return Image.merge('RGB', (r,g,b))
 
@@ -1618,7 +1618,7 @@ class MPV(object):
         from calling MPV.terminate() or issuing a "quit" input command).
         """
         self._property_handlers[name].append(handler)
-        _mpv_observe_property(self._event_handle, hash(name)&0xffffffffffffffff, name.encode('utf-8'), MpvFormat.NODE)
+        _mpv_observe_property(self._event_handle, hash(name)&0xffffffffffffffff, name.encode('utf-8'), MpvFormat.NODE)  # type: ignore
 
     def property_observer(self, name):
         """Function decorator to register a property observer. See ``MPV.observe_property`` for details."""
@@ -1635,7 +1635,7 @@ class MPV(object):
         """
         self._property_handlers[name].remove(handler)
         if not self._property_handlers[name]:
-            _mpv_unobserve_property(self._event_handle, hash(name)&0xffffffffffffffff)
+            _mpv_unobserve_property(self._event_handle, hash(name)&0xffffffffffffffff)  # type: ignore
 
     def unobserve_all_properties(self, handler):
         """Unregister a property observer from *all* observed properties."""
@@ -1737,7 +1737,7 @@ class MPV(object):
                     if event.event_id.value in types:
                         callback(event, *args, **kwargs)
                 self._event_callbacks.append(wrapper)
-                wrapper.unregister_mpv_events = partial(self.unregister_event_callback, wrapper)
+                wrapper.unregister_mpv_events = partial(self.unregister_event_callback, wrapper)  # type: ignore
                 return wrapper
         return register
 
@@ -1905,7 +1905,7 @@ class MPV(object):
                         except InvalidStateError:
                             pass
                     else:
-                        warnings.warn(f'Unhandled exception {e} inside stream open callback for URI {uri}\n{traceback.format_exc()}')
+                        warnings.warn(f'Unhandled exception {e} inside stream open callback for URI {uri}\n{traceback.format_exc()}')  # type: ignore
                     return ErrorCode.LOADING_FAILED
 
                 cb_info.contents.cookie = None
@@ -1957,7 +1957,7 @@ class MPV(object):
                 raise KeyError('Stream protocol already registered')
             # keep backend in memory forever
             self._stream_protocol_cbs[proto] = [open_backend]
-            _mpv_stream_cb_add_ro(self.handle, proto.encode('utf-8'), c_void_p(), open_backend)
+            _mpv_stream_cb_add_ro(self.handle, proto.encode('utf-8'), c_void_p(), open_backend)  # type: ignore
 
             return open_fn
 
@@ -1973,7 +1973,7 @@ class MPV(object):
     @property
     def playlist_filenames(self):
         """Return all playlist item file names/URLs as a list of strs."""
-        return [element['filename'] for element in self.playlist]
+        return [element['filename'] for element in self.playlist]  # type: ignore
 
     def playlist_append(self, filename, **options):
         """Append a path or URL to the playlist. This does not start playing the file automatically. To do that, use
@@ -1986,7 +1986,7 @@ class MPV(object):
         """Internal handler for python:// protocol streams registered through @python_stream(...) and
         @python_stream_catchall
         """
-        name, = re.fullmatch('python://(.*)', uri).groups()
+        name, = re.fullmatch('python://(.*)', uri).groups()  # type: ignore
 
         if name in self._python_streams:
             generator_fun, size = self._python_streams[name]
@@ -2073,13 +2073,13 @@ class MPV(object):
             while (chunk := q.get()) is not EOF:
                 if chunk:
                     yield chunk
-            reader.unregister()
+            reader.unregister()  # type: ignore
 
         def write(chunk):
             q.put(chunk)
 
         # Start playback before yielding, the first call to reader() will block until write is called at least once.
-        self.play(reader.stream_uri)
+        self.play(reader.stream_uri)  # type: ignore
         yield write
         q.put(EOF)
 
@@ -2089,9 +2089,9 @@ class MPV(object):
         @self.python_stream()
         def reader():
             yield data
-            reader.unregister() # unregister itself
+            reader.unregister() # unregister itself  # type: ignore
 
-        self.play(reader.stream_uri)
+        self.play(reader.stream_uri)  # type: ignore
 
     def python_stream_catchall(self, cb):
         """ Register a catch-all python stream to be called when no name matches can be found. Use this decorator on a
@@ -2134,10 +2134,10 @@ class MPV(object):
         self.check_core_alive()
         out = create_string_buffer(sizeof(MpvNode))
         try:
-            cval = _mpv_get_property(self.handle, name.encode('utf-8'), fmt, out)
+            cval = _mpv_get_property(self.handle, name.encode('utf-8'), fmt, out)  # type: ignore
 
             if fmt is MpvFormat.OSD_STRING:
-                return cast(out, POINTER(c_char_p)).contents.value.decode('utf-8')
+                return cast(out, POINTER(c_char_p)).contents.value.decode('utf-8')  # type: ignore
             elif fmt is MpvFormat.NODE:
                 rv = cast(out, POINTER(MpvNode)).contents.node_value(decoder=decoder)
                 _mpv_free_node_contents(out)
@@ -2152,12 +2152,12 @@ class MPV(object):
         ename = name.encode('utf-8')
         if isinstance(value, dict):
             _1, _2, _3, pointer = _make_node_str_map(value)
-            _mpv_set_property(self.handle, ename, MpvFormat.NODE, pointer)
+            _mpv_set_property(self.handle, ename, MpvFormat.NODE, pointer)  # type: ignore
         elif isinstance(value, (list, set)):
             _1, _2, _3, pointer = _make_node_str_list(value)
-            _mpv_set_property(self.handle, ename, MpvFormat.NODE, pointer)
+            _mpv_set_property(self.handle, ename, MpvFormat.NODE, pointer)  # type: ignore
         else:
-            _mpv_set_property_string(self.handle, ename, _mpv_coax_proptype(value))
+            _mpv_set_property_string(self.handle, ename, _mpv_coax_proptype(value))  # type: ignore
 
     def __getattr__(self, name):
         return self._get_property(_py_to_mpv(name), lazy_decoder)
@@ -2172,11 +2172,11 @@ class MPV(object):
                 super().__setattr__(name, value)
 
     def __dir__(self):
-        return super().__dir__() + [ name.replace('-', '_') for name in self.property_list ]
+        return super().__dir__() + [ name.replace('-', '_') for name in self.property_list ]  # type: ignore
 
     @property
     def properties(self):
-        return { name: self.option_info(name) for name in self.property_list }
+        return { name: self.option_info(name) for name in self.property_list }  # type: ignore
 
     # Dict-like option access
     def __getitem__(self, name, file_local=False):
@@ -2191,7 +2191,7 @@ class MPV(object):
 
     def __iter__(self):
         """Iterate over all option names."""
-        return iter(self.options)
+        return iter(self.options)  # type: ignore
 
     def option_info(self, name):
         """Get information on the given option."""
@@ -2207,11 +2207,11 @@ class MpvRenderContext:
         kwargs['api_type'] = api_type
 
         buf = cast(create_string_buffer(sizeof(MpvRenderCtxHandle)), POINTER(MpvRenderCtxHandle))
-        _mpv_render_context_create(buf, mpv.handle, kwargs_to_render_param_array(kwargs))
+        _mpv_render_context_create(buf, mpv.handle, kwargs_to_render_param_array(kwargs))  # type: ignore
         self._handle = buf.contents
 
     def free(self):
-        _mpv_render_context_free(self._handle)
+        _mpv_render_context_free(self._handle)  # type: ignore
 
     def __setattr__(self, name, value):
         if name.startswith('_'):
@@ -2221,11 +2221,11 @@ class MpvRenderContext:
             func = value if value else (lambda: None)
             self._update_cb = value
             self._update_fn_wrapper = RenderUpdateFn(lambda _userdata: func())
-            _mpv_render_context_set_update_callback(self._handle, self._update_fn_wrapper, None)
+            _mpv_render_context_set_update_callback(self._handle, self._update_fn_wrapper, None)  # type: ignore
 
         else:
             param = MpvRenderParam(name, value)
-            _mpv_render_context_set_parameter(self._handle, param)
+            _mpv_render_context_set_parameter(self._handle, param)  # type: ignore
 
     def __getattr__(self, name):
         if name == 'update_cb':
@@ -2235,19 +2235,19 @@ class MpvRenderContext:
             return self._handle
 
         param = MpvRenderParam(name)
-        data_type = type(param.data.contents)
+        data_type = type(param.data.contents)  # type: ignore
         buf = cast(create_string_buffer(sizeof(data_type)), POINTER(data_type))
-        param.data = buf
-        _mpv_render_context_get_info(self._handle, param)
+        param.data = buf  # type: ignore
+        _mpv_render_context_get_info(self._handle, param)  # type: ignore
         return buf.contents.as_dict()
 
     def update(self):
         """ Calls mpv_render_context_update and returns the MPV_RENDER_UPDATE_FRAME flag (see render.h) """
-        return bool(_mpv_render_context_update(self._handle) & 1)
+        return bool(_mpv_render_context_update(self._handle) & 1)  # type: ignore
 
     def render(self, **kwargs):
-        _mpv_render_context_render(self._handle, kwargs_to_render_param_array(kwargs))
+        _mpv_render_context_render(self._handle, kwargs_to_render_param_array(kwargs))  # type: ignore
 
     def report_swap(self):
-        _mpv_render_context_report_swap(self._handle)
+        _mpv_render_context_report_swap(self._handle)  # type: ignore
 
