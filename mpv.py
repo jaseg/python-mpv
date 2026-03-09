@@ -34,6 +34,8 @@ import collections
 import re
 import traceback
 
+_core_foundation = None
+_cf_runloop_default_mode = None
 if os.name == 'nt':
     # Note: mpv-2.dll with API version 2 corresponds to mpv v0.35.0. Most things should work with the fallback, too.
     names = ['mpv-2.dll', 'libmpv-2.dll', 'mpv-1.dll']
@@ -1143,6 +1145,42 @@ class MPV(object):
             yield result
 
             self.check_core_alive()
+            
+            self.check_core_alive()
+            
+            if sys.platform == 'darwin' and threading.current_thread() is threading.main_thread():
+                import time
+                import ctypes
+                import ctypes.util
+
+                global _core_foundation
+                global _cf_runloop_default_mode
+                try:
+                    if _core_foundation is None:
+                        _core_foundation = ctypes.cdll.LoadLibrary(ctypes.util.find_library('CoreFoundation'))
+                        
+                        # CFRunLoopRunInMode(CFStringRef mode, CFTimeInterval seconds, Boolean returnAfterSourceHandled)
+                        _core_foundation.CFRunLoopRunInMode.argtypes = [ctypes.c_void_p, ctypes.c_double, ctypes.c_bool]
+                        _core_foundation.CFRunLoopRunInMode.restype = ctypes.c_int32
+                    
+                        _cf_runloop_default_mode = ctypes.c_void_p.in_dll(_core_foundation, 'kCFRunLoopDefaultMode')
+                    
+                    start_time = time.monotonic()
+                    while not result.done():
+                        remaining = 0
+                        if timeout is not None:
+                            remaining = timeout - (time.monotonic() - start_time)
+                            if remaining <= 0:
+                                break
+                            
+                        # Pump events for up to 0.05 seconds, or remaining timeout if smaller
+                        sleep_time = min(0.05, remaining) if timeout is not None else 0.05
+                        _core_foundation.CFRunLoopRunInMode(_cf_runloop_default_mode, sleep_time, False)
+                        self.check_core_alive()
+                except Exception as e:
+                    # Fallback if CoreFoundation loading fails
+                    warn(f"Failed to load CoreFoundation for mpv macOS event loop: {e}", RuntimeWarning)
+                    
             result.result(timeout)
 
         finally:
