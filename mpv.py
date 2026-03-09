@@ -842,7 +842,7 @@ class FileOverlay:
         w, h = self.size  # type: ignore
         stride = self.stride or 4*w
 
-        self.m.overlay_add(self, self.overlay_id, x, y, self.filename, 0, 'bgra', w, h, stride)  # pyre-ignore
+        self.m.overlay_add(self.overlay_id, x, y, self.filename, 0, 'bgra', w, h, stride)  # pyre-ignore
 
     def remove(self):
         self.m.remove_overlay(self.overlay_id)
@@ -1114,6 +1114,8 @@ class MPV(object):
                     result.set_exception(e)
                 except:
                     pass
+
+        err_unregister = lambda: None
 
         try:
             result.set_running_or_notify_cancel()
