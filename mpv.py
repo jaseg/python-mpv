@@ -1059,7 +1059,10 @@ class MPV(object):
             start_time = time.monotonic()
             try:
                 if _core_foundation is None or _cf_runloop_default_mode is None:
-                    _core_foundation = ctypes.cdll.LoadLibrary(ctypes.util.find_library('CoreFoundation'))
+                    core_foundation_path = ctypes.util.find_library('CoreFoundation')
+                    if not core_foundation_path:
+                        raise OSError("CoreFoundation library not found")
+                    _core_foundation = ctypes.cdll.LoadLibrary(core_foundation_path)
                     
                     # CFRunLoopRunInMode(CFStringRef mode, CFTimeInterval seconds, Boolean returnAfterSourceHandled)
                     _core_foundation.CFRunLoopRunInMode.argtypes = [ctypes.c_void_p, ctypes.c_double, ctypes.c_bool]

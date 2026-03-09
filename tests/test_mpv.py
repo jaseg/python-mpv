@@ -1011,6 +1011,7 @@ class TestMacOSWait(MpvTestCase):
             mock_cf = mock.Mock()
             mock_load_library.return_value = mock_cf
             mock_in_dll.return_value = mock.Mock()
+            mock_find_library.return_value = 'CoreFoundation'
             
             # Reset globals from mpv module to force re-initialization
             orig_cf = mpv._core_foundation
@@ -1054,6 +1055,7 @@ class TestMacOSWait(MpvTestCase):
             mock_cf = mock.Mock()
             mock_load_library.return_value = mock_cf
             mock_in_dll.return_value = mock.Mock()
+            mock_find_library.return_value = 'CoreFoundation'
             
             orig_cf = mpv._core_foundation
             orig_mode = mpv._cf_runloop_default_mode
@@ -1084,8 +1086,8 @@ class TestMacOSWait(MpvTestCase):
             mock_current_thread.return_value = sentinel
             mock_main_thread.return_value = sentinel
             
-            # Force CoreFoundation init to fail
-            mock_load_library.side_effect = OSError("Library not found")
+            # Force CoreFoundation init to fail by having find_library return None
+            mock_find_library.return_value = None
             
             orig_cf = mpv._core_foundation
             orig_mode = mpv._cf_runloop_default_mode
