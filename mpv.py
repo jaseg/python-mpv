@@ -1056,6 +1056,7 @@ class MPV(object):
 
             global _core_foundation
             global _cf_runloop_default_mode
+            start_time = time.monotonic()
             try:
                 if _core_foundation is None or _cf_runloop_default_mode is None:
                     _core_foundation = ctypes.cdll.LoadLibrary(ctypes.util.find_library('CoreFoundation'))
@@ -1066,7 +1067,6 @@ class MPV(object):
                 
                     _cf_runloop_default_mode = ctypes.c_void_p.in_dll(_core_foundation, 'kCFRunLoopDefaultMode')
                 
-                start_time = time.monotonic()
                 while not result.done():
                     remaining = 0
                     if timeout is not None:
@@ -1086,7 +1086,11 @@ class MPV(object):
             except Exception as e:
                 # Fallback if CoreFoundation loading fails: use standard waiting behavior
                 warn(f"Failed to load CoreFoundation for mpv macOS event loop: {e}", RuntimeWarning)
-                return result.result(timeout)
+                if timeout is not None:
+                    fallback_timeout = max(0.0, timeout - (time.monotonic() - start_time))
+                else:
+                    fallback_timeout = None
+                return result.result(fallback_timeout)
                 
             return result.result(0 if timeout is not None else None)
         else:
@@ -1175,13 +1179,13 @@ class MPV(object):
                 rv = cond(evt)
                 if rv:
                     result.set_result(rv)
+            except InvalidStateError:  # type: ignore
+                pass
             except Exception as e:
                 try:
                     result.set_exception(e)
                 except InvalidStateError:
                     pass
-            except InvalidStateError:  # type: ignore
-                pass
 
         err_unregister = self._set_error_handler(result)
 
@@ -1673,7 +1677,7 @@ class MPV(object):
         if isinstance(target_or_handler, str):
             del self._message_handlers[target_or_handler]  # pyre-ignore
         else:
-            for key, val in self._message_handlers.items():
+            for key, val in list(self._message_handlers.items()):
                 if val == target_or_handler:
                     del self._message_handlers[key]  # pyre-ignore
 

@@ -1013,6 +1013,8 @@ class TestMacOSWait(MpvTestCase):
             mock_in_dll.return_value = mock.Mock()
             
             # Reset globals from mpv module to force re-initialization
+            orig_cf = mpv._core_foundation
+            orig_mode = mpv._cf_runloop_default_mode
             mpv._core_foundation = None
             mpv._cf_runloop_default_mode = None
             
@@ -1023,12 +1025,17 @@ class TestMacOSWait(MpvTestCase):
                 except InvalidStateError:
                     pass
                 
-            threading.Thread(target=resolve_future).start()
-            
-            res = self.m._wait_for_future(future, timeout=1.0)
-            
-            self.assertEqual(res, 'success')
-            self.assertTrue(mock_cf.CFRunLoopRunInMode.called)
+            thread = threading.Thread(target=resolve_future)
+            thread.start()
+            try:
+                res = self.m._wait_for_future(future, timeout=1.0)
+                
+                self.assertEqual(res, 'success')
+                self.assertTrue(mock_cf.CFRunLoopRunInMode.called)
+            finally:
+                thread.join(timeout=1.0)
+                mpv._core_foundation = orig_cf
+                mpv._cf_runloop_default_mode = orig_mode
 
     @mock.patch('sys.platform', 'darwin')
     def test_macos_wait_for_future_timeout(self):
@@ -1048,11 +1055,17 @@ class TestMacOSWait(MpvTestCase):
             mock_load_library.return_value = mock_cf
             mock_in_dll.return_value = mock.Mock()
             
+            orig_cf = mpv._core_foundation
+            orig_mode = mpv._cf_runloop_default_mode
             mpv._core_foundation = None
             mpv._cf_runloop_default_mode = None
             
             from concurrent.futures import TimeoutError
-            with self.assertRaises(TimeoutError):
-                self.m._wait_for_future(future, timeout=0.1)
-                
-            self.assertTrue(mock_cf.CFRunLoopRunInMode.called)
+            try:
+                with self.assertRaises(TimeoutError):
+                    self.m._wait_for_future(future, timeout=0.1)
+                    
+                self.assertTrue(mock_cf.CFRunLoopRunInMode.called)
+            finally:
+                mpv._core_foundation = orig_cf
+                mpv._cf_runloop_default_mode = orig_mode
