@@ -1084,8 +1084,9 @@ class MPV(object):
             except ShutdownError:
                 raise
             except Exception as e:
-                # Fallback if CoreFoundation loading fails
+                # Fallback if CoreFoundation loading fails: use standard waiting behavior
                 warn(f"Failed to load CoreFoundation for mpv macOS event loop: {e}", RuntimeWarning)
+                return result.result(timeout)
                 
             return result.result(0 if timeout is not None else None)
         else:
