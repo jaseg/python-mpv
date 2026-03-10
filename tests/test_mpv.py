@@ -1009,6 +1009,7 @@ class TestMacOSWait(MpvTestCase):
             
             # Setup CFRunLoopRunInMode mock
             mock_cf = mock.Mock()
+            mock_cf.CFRunLoopRunInMode.side_effect = lambda mode, seconds, return_after: time.sleep(seconds)
             mock_load_library.return_value = mock_cf
             mock_in_dll.return_value = mock.Mock()
             mock_find_library.return_value = 'CoreFoundation'
@@ -1057,6 +1058,7 @@ class TestMacOSWait(MpvTestCase):
             mock_main_thread.return_value = sentinel
             
             mock_cf = mock.Mock()
+            mock_cf.CFRunLoopRunInMode.side_effect = lambda mode, seconds, return_after: time.sleep(seconds)
             mock_load_library.return_value = mock_cf
             mock_in_dll.return_value = mock.Mock()
             mock_find_library.return_value = 'CoreFoundation'
@@ -1114,7 +1116,8 @@ class TestMacOSWait(MpvTestCase):
             thread = threading.Thread(target=resolve_future)
             thread.start()
             try:
-                res = self.m._wait_for_future(future, timeout=1.0)
+                with self.assertWarns(RuntimeWarning):
+                    res = self.m._wait_for_future(future, timeout=1.0)
                 
                 self.assertEqual(res, 'fallback_success')
                 self.assertFalse(mock_in_dll.called)
