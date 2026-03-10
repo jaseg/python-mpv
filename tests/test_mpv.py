@@ -1039,6 +1039,7 @@ class TestMacOSWait(MpvTestCase):
                 thread.join(timeout=1.0)
                 mpv._core_foundation = orig_cf
                 mpv._cf_runloop_default_mode = orig_mode
+                mpv._core_foundation_init_failed = orig_cf_failed
 
     @mock.patch('sys.platform', 'darwin')
     def test_macos_wait_for_future_timeout(self):
