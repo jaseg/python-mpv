@@ -1003,7 +1003,7 @@ class TestMacOSWait(MpvTestCase):
              mock.patch('ctypes.c_void_p.in_dll') as mock_in_dll:
             
             sentinel = object()
-            # Make sure threading check passes WITHOUT string interning
+            # Make sure the threading identity check (current_thread is main_thread) passes
             mock_current_thread.return_value = sentinel
             mock_main_thread.return_value = sentinel
             
@@ -1052,6 +1052,7 @@ class TestMacOSWait(MpvTestCase):
              mock.patch('ctypes.c_void_p.in_dll') as mock_in_dll:
             
             sentinel = object()
+            # Make sure the threading identity check (current_thread is main_thread) passes
             mock_current_thread.return_value = sentinel
             mock_main_thread.return_value = sentinel
             
@@ -1070,7 +1071,7 @@ class TestMacOSWait(MpvTestCase):
             from concurrent.futures import TimeoutError
             try:
                 with self.assertRaises(TimeoutError):
-                    self.m._wait_for_future(future, timeout=0.1)
+                    self.m._wait_for_future(future, timeout=0.5)
                     
                 self.assertTrue(mock_cf.CFRunLoopRunInMode.called)
             finally:
@@ -1089,6 +1090,7 @@ class TestMacOSWait(MpvTestCase):
              mock.patch('ctypes.c_void_p.in_dll') as mock_in_dll:
             
             sentinel = object()
+            # Make sure the threading identity check (current_thread is main_thread) passes
             mock_current_thread.return_value = sentinel
             mock_main_thread.return_value = sentinel
             
