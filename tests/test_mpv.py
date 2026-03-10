@@ -1016,8 +1016,10 @@ class TestMacOSWait(MpvTestCase):
             # Reset globals from mpv module to force re-initialization
             orig_cf = mpv._core_foundation
             orig_mode = mpv._cf_runloop_default_mode
+            orig_cf_failed = mpv._core_foundation_init_failed
             mpv._core_foundation = None
             mpv._cf_runloop_default_mode = None
+            mpv._core_foundation_init_failed = False
             
             def resolve_future():
                 time.sleep(0.1)
@@ -1059,8 +1061,10 @@ class TestMacOSWait(MpvTestCase):
             
             orig_cf = mpv._core_foundation
             orig_mode = mpv._cf_runloop_default_mode
+            orig_cf_failed = mpv._core_foundation_init_failed
             mpv._core_foundation = None
             mpv._cf_runloop_default_mode = None
+            mpv._core_foundation_init_failed = False
             
             from concurrent.futures import TimeoutError
             try:
@@ -1071,6 +1075,7 @@ class TestMacOSWait(MpvTestCase):
             finally:
                 mpv._core_foundation = orig_cf
                 mpv._cf_runloop_default_mode = orig_mode
+                mpv._core_foundation_init_failed = orig_cf_failed
 
     @mock.patch('sys.platform', 'darwin')
     def test_macos_wait_for_future_fallback(self):
@@ -1091,8 +1096,10 @@ class TestMacOSWait(MpvTestCase):
             
             orig_cf = mpv._core_foundation
             orig_mode = mpv._cf_runloop_default_mode
+            orig_cf_failed = mpv._core_foundation_init_failed
             mpv._core_foundation = None
             mpv._cf_runloop_default_mode = None
+            mpv._core_foundation_init_failed = False
             
             def resolve_future():
                 time.sleep(0.1)
@@ -1112,3 +1119,4 @@ class TestMacOSWait(MpvTestCase):
                 thread.join(timeout=1.0)
                 mpv._core_foundation = orig_cf
                 mpv._cf_runloop_default_mode = orig_mode
+                mpv._core_foundation_init_failed = orig_cf_failed

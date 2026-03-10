@@ -36,6 +36,7 @@ import traceback
 
 _core_foundation = None
 _cf_runloop_default_mode = None
+_core_foundation_init_failed = False
 if os.name == 'nt':
     # Note: mpv-2.dll with API version 2 corresponds to mpv v0.35.0. Most things should work with the fallback, too.
     names = ['mpv-2.dll', 'libmpv-2.dll', 'mpv-1.dll']
@@ -1056,7 +1057,13 @@ class MPV(object):
 
             global _core_foundation
             global _cf_runloop_default_mode
+            global _core_foundation_init_failed
+            
             start_time = time.monotonic()
+            
+            if _core_foundation_init_failed:
+                return result.result(timeout)
+            
             try:
                 if _core_foundation is None or _cf_runloop_default_mode is None:
                     core_foundation_path = ctypes.util.find_library('CoreFoundation')
@@ -1087,6 +1094,7 @@ class MPV(object):
             except ShutdownError:
                 raise
             except Exception as e:
+                _core_foundation_init_failed = True
                 # Fallback if CoreFoundation loading fails: use standard waiting behavior
                 warn(f"Failed to load CoreFoundation for mpv macOS event loop: {e}", RuntimeWarning)
                 if timeout is not None:
