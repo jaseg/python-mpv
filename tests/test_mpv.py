@@ -994,6 +994,12 @@ class RegressionTests(MpvTestCase):
 class TestMacOSWait(MpvTestCase):
     @mock.patch('sys.platform', 'darwin')
     def test_macos_wait_for_future(self):
+        """
+        Validates that on the macOS main thread, _wait_for_future actively pumps the CoreFoundation
+        event loop (CFRunLoopRunInMode) instead of blocking with a standard future.result().
+        This prevents a deadlock symptom where Cocoa UI blocks, starving libmpv of
+        the ability to emit the end_file event while waiting for playback to finish.
+        """
         future = Future()
         
         with mock.patch('threading.current_thread') as mock_current_thread, \
@@ -1044,6 +1050,11 @@ class TestMacOSWait(MpvTestCase):
 
     @mock.patch('sys.platform', 'darwin')
     def test_macos_wait_for_future_timeout(self):
+        """
+        Validates that the macOS CoreFoundation pumping wait correctly enforces timeouts
+        and throws a TimeoutError without hanging the thread when the underlying future
+        exceeds its expected resolution time.
+        """
         future = Future()
         
         with mock.patch('threading.current_thread') as mock_current_thread, \
@@ -1083,6 +1094,11 @@ class TestMacOSWait(MpvTestCase):
 
     @mock.patch('sys.platform', 'darwin')
     def test_macos_wait_for_future_fallback(self):
+        """
+        Ensures that if the macOS CoreFoundation library cannot be loaded or initialized via ctypes
+        (e.g., missing framework or restricted environment), the method gracefully falls back
+        to the standard blocking future.result() logic instead of crashing the program outright.
+        """
         future = Future()
         
         with mock.patch('threading.current_thread') as mock_current_thread, \
