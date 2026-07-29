@@ -22,6 +22,7 @@ import threading
 from contextlib import contextmanager
 import os.path
 import os
+import sys
 import time
 from concurrent.futures import Future, InvalidStateError
 
@@ -990,3 +991,136 @@ class RegressionTests(MpvTestCase):
         m.slang = 'ru'
         m.terminate() # needed for synchronization of event thread
         handler.assert_has_calls([mock.call('slang', ['jp']), mock.call('slang', ['ru'])])
+
+
+class TestEventWaitRaceCondition(unittest.TestCase):
+    """Tests for the race condition fix in prepare_and_wait_for_event (issue #61).
+
+    These tests do not require a running libmpv instance — they use mocks to
+    simulate the event thread firing an event immediately during callback
+    registration.
+    """
+
+    def _make_mock_mpv(self, fire_immediately=True, event_data=None):
+        """Create a minimal mock MPV object that supports the methods used by
+        prepare_and_wait_for_event."""
+        m = mock.MagicMock()
+        m._core_shutdown = False
+        m._exception_futures = set()
+
+        # Simulate the event_callback decorator: when fire_immediately is True,
+        # the callback is invoked right away (before the context manager body
+        # runs), mimicking the race where an event fires during registration.
+        captured_callback = []
+
+        def fake_event_callback(*event_types):
+            def decorator(func):
+                captured_callback.append(func)
+                func.unregister_mpv_events = lambda: None
+                if fire_immediately and event_data is not None:
+                    func(event_data)
+                return func
+            return decorator
+
+        m.event_callback = fake_event_callback
+        m._set_error_handler = lambda fut: lambda: None
+        m.check_core_alive = lambda: None
+        m._captured_callback = captured_callback
+        return m
+
+    def test_event_fired_during_registration_is_not_lost(self):
+        """When an event fires immediately during callback registration,
+        the Future should capture it rather than silently dropping it."""
+        from concurrent.futures import Future
+
+        event = mock.MagicMock()
+        event.event_id.value = mpv.MpvEventID.END_FILE
+
+        m = self._make_mock_mpv(fire_immediately=True, event_data=event)
+
+        # Bind the real method from the MPV class to our mock object
+        result_future = Future()
+        with mpv.MPV.prepare_and_wait_for_event(m, 'end_file', timeout=1) as result:
+            pass
+        # The event was fired during registration, so result should be set
+        self.assertTrue(result.done(),
+                        "Event fired during registration was lost — Future never completed")
+
+    def test_future_in_running_state_before_callback_registration(self):
+        """Verify that set_running_or_notify_cancel is called before the
+        event_callback decorator runs, preventing the InvalidStateError race."""
+        call_order = []
+
+        event = mock.MagicMock()
+        event.event_id.value = mpv.MpvEventID.END_FILE
+
+        m = mock.MagicMock()
+        m._core_shutdown = False
+        m._exception_futures = set()
+        m._set_error_handler = lambda fut: lambda: None
+        m.check_core_alive = lambda: None
+
+        def fake_event_callback(*event_types):
+            def decorator(func):
+                # Record registration order, then fire the event immediately
+                # to prove the Future is already in RUNNING state.
+                call_order.append('callback_registered')
+                func.unregister_mpv_events = lambda: None
+                func(event)
+                return func
+            return decorator
+
+        m.event_callback = fake_event_callback
+
+        from concurrent.futures import Future as _OrigFuture
+
+        class TrackingFuture(_OrigFuture):
+            def set_running_or_notify_cancel(self):
+                call_order.append('set_running')
+                return super().set_running_or_notify_cancel()
+
+        with mock.patch.object(mpv, 'Future', TrackingFuture):
+            with mpv.MPV.prepare_and_wait_for_event(m, 'end_file', timeout=1):
+                pass
+
+        self.assertIn('set_running', call_order)
+        self.assertIn('callback_registered', call_order)
+        self.assertLess(call_order.index('set_running'),
+                        call_order.index('callback_registered'),
+                        "set_running_or_notify_cancel must be called before callback registration")
+
+
+class TestMacOSWarning(unittest.TestCase):
+    """Tests for macOS platform detection and warning (issue #61)."""
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'requires macOS')
+    def test_macos_warning_without_wid(self):
+        """On macOS, creating an MPV without wid should emit a RuntimeWarning."""
+        import warnings as _warnings
+        with _warnings.catch_warnings(record=True) as w:
+            _warnings.simplefilter("always")
+            try:
+                m = mpv.MPV(vo='null')
+                m.terminate()
+            except OSError:
+                self.skipTest("libmpv not available")
+            self.assertTrue(
+                any('NSApplication' in str(warning.message) for warning in w),
+                "Expected NSApplication warning on macOS without wid"
+            )
+
+    def test_no_warning_on_non_darwin(self):
+        """On non-macOS platforms, no NSApplication warning should be emitted."""
+        with mock.patch.object(sys, 'platform', 'linux'):
+            import warnings as _warnings
+            with _warnings.catch_warnings(record=True) as w:
+                _warnings.simplefilter("always")
+                try:
+                    m = mpv.MPV(vo='null')
+                    m.terminate()
+                except OSError:
+                    self.skipTest("libmpv not available")
+                self.assertFalse(
+                    any('NSApplication' in str(warning.message) for warning in w),
+                    "NSApplication warning should not appear on non-macOS platforms"
+                )

@@ -685,11 +685,54 @@ def _make_node_str_map(d):
 
 
 def _event_generator(handle):
-    while True:
-        event = _mpv_wait_event(handle, -1).contents
-        if event.event_id.value == MpvEventID.NONE:
-            raise StopIteration()
-        yield event
+    """Yield events from the mpv event queue.
+
+    Uses a pipe-based wakeup mechanism to avoid deadlocks on macOS where
+    ``mpv_wait_event`` with an infinite timeout can block forever when the
+    Cocoa main-loop is not running (see issue #61).  On other platforms this
+    also makes the event thread responsive to shutdown even when no events
+    arrive, because the wakeup pipe is closed on core destruction.
+    """
+    import select as _select
+
+    _wakeup_fd_r, _wakeup_fd_w = os.pipe()
+    os.set_blocking(_wakeup_fd_r, False)
+
+    @WakeupCallback
+    def _wakeup_cb(_userdata):
+        try:
+            os.write(_wakeup_fd_w, b'\x00')
+        except OSError:
+            pass
+
+    _mpv_set_wakeup_callback(handle, _wakeup_cb, None)
+
+    try:
+        while True:
+            try:
+                _ready, _, _ = _select.select([_wakeup_fd_r], [], [], 0.1)
+            except (OSError, ValueError):
+                break
+
+            if _ready:
+                try:
+                    os.read(_wakeup_fd_r, 4096)
+                except OSError:
+                    break
+
+            while True:
+                event = _mpv_wait_event(handle, 0).contents
+                if event.event_id.value == MpvEventID.NONE:
+                    break
+                yield event
+
+    finally:
+        os.close(_wakeup_fd_r)
+        os.close(_wakeup_fd_w)
+        try:
+            _mpv_set_wakeup_callback(handle, WakeupCallback(), None)
+        except Exception:
+            pass
 
 
 def _create_null_term_cmd_arg_array(name, args):
@@ -866,6 +909,21 @@ class MPV(object):
         """Create an MPV instance.
 
         Extra arguments and extra keyword arguments will be passed to mpv as options.
+
+        On macOS, all bundled video output drivers are Cocoa-based and require
+        a running ``NSApplication`` event loop.  If you do not pass ``wid`` to
+        embed mpv into an existing window, create and run an
+        ``NSApplication`` before calling any blocking method such as
+        ``wait_for_playback``::
+
+            from Cocoa import NSApplication
+            app = NSApplication.sharedApplication()
+            player = mpv.MPV()
+            player.loadfile('video.mp4')
+            @player.event_callback('end-file')
+            def stop(evt):
+                app.terminate_(None)
+            app.run()
         """
 
         self.handle = _mpv_create()
@@ -881,6 +939,16 @@ class MPV(object):
                 _mpv_set_option_string(self.handle, k.replace('_', '-').encode('utf-8'), istr(v).encode('utf-8'))
         finally:
             _mpv_initialize(self.handle)
+
+        # Warn macOS users who create a player without a window handle that
+        # blocking calls like wait_for_playback will hang without a Cocoa
+        # event loop.  See issue #61.
+        if sys.platform == 'darwin' and 'wid' not in extra_mpv_opts:
+            warn('On macOS, mpv requires a running NSApplication event loop to '
+                 'initialise its video output.  Without one, calls like '
+                 'wait_for_playback() may hang indefinitely.  See the MPV '
+                 'class docstring for a usage example. (issue #61)',
+                 RuntimeWarning, stacklevel=2)
 
         self.osd = _OSDPropertyProxy(self)
         self.file_local = _FileLocalProxy(self)
@@ -1119,6 +1187,19 @@ class MPV(object):
         """
         result = Future()
 
+        # Transition the Future to RUNNING *before* registering any event
+        # callback.  If the callback is registered first, an event delivered
+        # immediately (e.g. on macOS where mpv may fail to initialise video
+        # output and emit end_file right away) can fire before
+        # set_running_or_notify_cancel() runs.  In that case set_result()
+        # raises InvalidStateError, which is silently caught, and the event
+        # is lost forever — causing wait_for_playback() and similar calls to
+        # hang indefinitely.  This matches the ordering already used in
+        # prepare_and_wait_for_property().  See issue #61.
+        result.set_running_or_notify_cancel()
+        if catch_errors:
+            self._exception_futures.add(result)
+
         @self.event_callback(*event_types)
         def target_handler(evt):
             try:
@@ -1136,10 +1217,6 @@ class MPV(object):
         err_unregister = self._set_error_handler(result)
 
         try:
-            result.set_running_or_notify_cancel()
-            if catch_errors:
-                self._exception_futures.add(result)
-
             yield result
 
             self.check_core_alive()
