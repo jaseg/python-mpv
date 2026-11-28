@@ -29,7 +29,7 @@ import sys
 from warnings import warn
 from functools import partial, wraps
 from contextlib import contextmanager
-from concurrent.futures import Future, InvalidStateError
+from concurrent.futures import Future, InvalidStateError, TimeoutError
 import collections
 import re
 import traceback
@@ -72,6 +72,22 @@ else:
         raise OSError("Cannot find libmpv in the usual places. Depending on your distro, you may try installing an mpv-devel or mpv-libs package. If you have libmpv around but this script can't find it, consult the documentation for ctypes.util.find_library which this script uses to look up the library filename.")
     backend = CDLL(sofile)
     fs_enc = sys.getfilesystemencoding()
+
+if sys.platform == 'darwin':
+    try:
+        _cf = ctypes.cdll.LoadLibrary('/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation')
+        _cf.CFRunLoopRunInMode.argtypes = [c_void_p, c_double, c_bool]
+        _cf.CFRunLoopRunInMode.restype = c_int32
+        _kCFRunLoopDefaultMode = c_void_p.in_dll(_cf, 'kCFRunLoopDefaultMode')
+        def _pump_macos_main_loop(timeout=0.02):
+            _cf.CFRunLoopRunInMode(_kCFRunLoopDefaultMode, timeout, False)
+    except Exception:
+        def _pump_macos_main_loop(timeout=0.02):
+            import time
+            time.sleep(timeout)
+else:
+    def _pump_macos_main_loop(timeout=0.02):
+        pass
 
 
 class ShutdownError(SystemError):
@@ -1009,6 +1025,30 @@ class MPV(object):
         """
         self.wait_for_event('end_file', timeout=timeout, catch_errors=catch_errors)
 
+    def _wait_for_future(self, future, timeout=None):
+        """Wait for a future to complete, pumping the macOS main run loop if running on the macOS main thread to avoid Cocoa deadlock (Issue #61)."""
+        import time
+        if sys.platform == 'darwin' and threading.current_thread() is threading.main_thread():
+            start_time = time.time()
+            slice_duration = 0.02
+            while True:
+                self.check_core_alive()
+                if future.done():
+                    return future.result()
+                if timeout is not None:
+                    elapsed = time.time() - start_time
+                    if elapsed >= timeout:
+                        return future.result(0)
+                    slice_duration = min(0.02, timeout - elapsed)
+                _pump_macos_main_loop(slice_duration)
+                try:
+                    return future.result(slice_duration)
+                except TimeoutError:
+                    pass
+        else:
+            self.check_core_alive()
+            return future.result(timeout)
+
     def wait_until_playing(self, timeout=None, catch_errors=True):
         """Waits until playback of the current title has started. Raises a ShutdownError if the core is shutdown while
         waiting."""
@@ -1021,7 +1061,7 @@ class MPV(object):
         """
         with self.prepare_and_wait_for_property(name, cond, level_sensitive, timeout=timeout, catch_errors=catch_errors) as result:
             pass
-        return result.result()
+        return self._wait_for_future(result)
 
     def wait_for_shutdown(self, timeout=None, catch_errors=True):
         '''Wait for core to shutdown (e.g. through quit() or terminate()).'''
@@ -1082,8 +1122,7 @@ class MPV(object):
                     result.set_result(rv)
                     return
 
-            self.check_core_alive()
-            result.result(timeout)
+            self._wait_for_future(result, timeout)
 
         except InvalidStateError:
             pass
@@ -1100,7 +1139,7 @@ class MPV(object):
         """
         with self.prepare_and_wait_for_event(*event_types, cond=cond, timeout=timeout, catch_errors=catch_errors) as result:
             pass
-        return result.result()
+        return self._wait_for_future(result)
 
     @contextmanager
     def prepare_and_wait_for_event(self, *event_types, cond=lambda evt: True, timeout=None, catch_errors=True):
@@ -1142,8 +1181,7 @@ class MPV(object):
 
             yield result
 
-            self.check_core_alive()
-            result.result(timeout)
+            self._wait_for_future(result, timeout)
 
         finally:
             err_unregister()

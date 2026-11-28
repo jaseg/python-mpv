@@ -22,6 +22,7 @@ import threading
 from contextlib import contextmanager
 import os.path
 import os
+import sys
 import time
 from concurrent.futures import Future, InvalidStateError
 
@@ -30,13 +31,17 @@ os.environ["PATH"] = os.path.dirname(__file__) + os.pathsep + os.environ["PATH"]
 import mpv
 
 
-if os.name == 'nt':
+if os.name == 'nt' or sys.platform == 'darwin':
   Display = mock.Mock()
-  testvo='gpu'
+  testvo = os.environ.get('PY_MPV_TEST_VO', 'null' if sys.platform == 'darwin' else 'gpu')
 
 else:
-  from pyvirtualdisplay import Display
-  testvo=os.environ.get('PY_MPV_TEST_VO', 'x11')
+  try:
+    from pyvirtualdisplay import Display
+    testvo = os.environ.get('PY_MPV_TEST_VO', 'x11')
+  except ImportError:
+    Display = mock.Mock()
+    testvo = os.environ.get('PY_MPV_TEST_VO', 'null')
 
 
 TESTVID = os.path.join(os.path.dirname(__file__), 'test.webm')
