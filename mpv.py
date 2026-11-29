@@ -67,10 +67,19 @@ else:
     # still better than segfaulting, we are setting LC_NUMERIC to "C".
     locale.setlocale(locale.LC_NUMERIC, 'C')
 
-    sofile = ctypes.util.find_library('mpv')
-    if sofile is None:
-        raise OSError("Cannot find libmpv in the usual places. Depending on your distro, you may try installing an mpv-devel or mpv-libs package. If you have libmpv around but this script can't find it, consult the documentation for ctypes.util.find_library which this script uses to look up the library filename.")
-    backend = CDLL(sofile)
+    def get_backend():
+        for sofile in ("libmpv.so.2", "libmpv.so.1", "libmpv.so"):
+            try:
+                return CDLL(sofile)
+            except OSError:
+                pass
+
+        sofile = ctypes.util.find_library('mpv')
+        if sofile is None:
+            raise OSError("Cannot find libmpv in the usual places. Depending on your distro, you may try installing an mpv-devel or mpv-libs package. If you have libmpv around but this script can't find it, consult the documentation for ctypes.util.find_library which this script uses to look up the library filename.")
+        return CDLL(sofile)
+
+    backend = get_backend()
     fs_enc = sys.getfilesystemencoding()
 
 
