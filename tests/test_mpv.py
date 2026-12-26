@@ -19,7 +19,7 @@
 import unittest
 from unittest import mock
 import threading
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import os.path
 import os
 import time
@@ -925,10 +925,13 @@ class RegressionTests(MpvTestCase):
         players = [mpv.MPV(vo=testvo, loglevel='debug', log_handler=timed_print()) for i in range(2)]
         try:
             for _ in range(150):
-                for player in players:
-                    player.loadfile('tests/test.webm', loop='inf')
-                for player in players:
-                    player.wait_for_property('seekable')
+                # seekable may still describe the previous file during replacement.
+                with ExitStack() as loaded:
+                    for player in players:
+                        loaded.enter_context(player.prepare_and_wait_for_event('file-loaded', timeout=5))
+                        player.loadfile('tests/test.webm', loop='inf')
+                    for player in players:
+                        player.wait_for_property('seekable')
                 for player in players:
                     player.seek(0, reference='absolute', precision='exact')
 
