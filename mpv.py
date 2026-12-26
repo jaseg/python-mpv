@@ -2121,6 +2121,9 @@ class MPV(object):
                     self._set_property(_py_to_mpv(name), value)
                 else:
                     super().__setattr__(name, value)
+            except PropertyUnavailableError:
+                # An unavailable native property must not be shadowed by a Python attribute.
+                raise
             except AttributeError:
                 super().__setattr__(name, value)
 
